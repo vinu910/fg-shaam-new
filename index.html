@@ -5,10 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
 <title>FG Stock Manager</title>
 
-<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script>
+  window.__cdnErrors = [];
+  window.__jsErrors = [];
+  window.__cdnFail = function(name){ window.__cdnErrors.push(name); };
+  window.addEventListener('error', function(e){
+    window.__jsErrors.push((e.message||'Unknown error') + ' @ ' + (e.filename? e.filename.split('/').pop():'') + ':' + (e.lineno||''));
+  });
+  window.addEventListener('unhandledrejection', function(e){
+    var msg = e.reason && e.reason.message ? e.reason.message : String(e.reason);
+    window.__jsErrors.push('Promise: ' + msg);
+  });
+</script>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js" onerror="window.__cdnFail('React')"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" onerror="window.__cdnFail('ReactDOM')"></script>
+<script src="https://unpkg.com/@babel/standalone@7/babel.min.js" onerror="window.__cdnFail('Babel')"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js" onerror="window.__cdnFail('PapaParse')"></script>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -252,12 +264,29 @@ function StockBadge({val,color}){
   return <span className={`stock-badge ${color}`}>{val}</span>;
 }
 
+class ErrorBoundary extends React.Component {
+  constructor(props){ super(props); this.state = {error:null}; }
+  static getDerivedStateFromError(error){ return {error}; }
+  componentDidCatch(error, info){ console.error(error, info); }
+  render(){
+    if(this.state.error){
+      return (
+        <div style={{margin:16,padding:16,background:"#fdf0ef",border:"1px solid #f5c6c3",borderRadius:12,color:"#c0392b",fontFamily:"monospace",fontSize:12,whiteSpace:"pre-wrap",wordBreak:"break-word"}}>
+          ⚠️ App Error:{"\n\n"}{this.state.error.message || String(this.state.error)}
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 let touchStartY = 0;
 
 function App(){
   const [rawData,setRawData]     = useState([]);
   const [headers,setHeaders]     = useState([]);
   const [loading,setLoading]     = useState(true);
+  const [loadError,setLoadError] = useState(null);
   const [filters,setFilters]     = useState(EMPTY_FILTERS);
   const [skuSearch,setSkuSearch] = useState("");
   const [skuOpen,setSkuOpen]     = useState(false);
@@ -315,12 +344,22 @@ function App(){
 
   const load = useCallback(() => {
     setLoading(true);
+    setLoadError(null);
     Papa.parse(CSV_URL, {
       download:true,
       skipEmptyLines:true,
       complete:({data}) => {
+        if(!data || data.length === 0){
+          setLoadError("Sheet se koi data nahi mila. Sheet ID/GID check karo ya sharing 'Anyone with the link' pe set karo.");
+          setLoading(false);
+          return;
+        }
         setHeaders(data[0]);
         setRawData(data.slice(1));
+        setLoading(false);
+      },
+      error: (err) => {
+        setLoadError((err && err.message) || "Data load fail ho gaya. Google Sheet ki sharing permission ('Anyone with the link can view') check karo, ya internet connection check karo.");
         setLoading(false);
       }
     });
@@ -386,6 +425,19 @@ function App(){
     L: "C. Stock",
     F: headers[COLS.F] || "Col F",
   };
+
+  if (loadError) {
+    return(
+      <div className="app">
+        <div className="loading">
+          <div style={{width:44,height:44,borderRadius:12,background:"#fdf0ef",display:"flex",alignItems:"center",justifyContent:"center",fontSize:22}}>⚠️</div>
+          <div style={{fontWeight:700,fontSize:13,color:"#c0392b",textAlign:"center",padding:"0 24px"}}>Data load nahi ho paaya</div>
+          <div style={{fontSize:11,color:"var(--muted)",textAlign:"center",padding:"0 28px",lineHeight:1.5}}>{loadError}</div>
+          <button onClick={load} style={{marginTop:6,padding:"9px 20px",borderRadius:8,border:"none",background:"var(--blue)",color:"#fff",fontWeight:600,fontSize:12,cursor:"pointer",fontFamily:"'DM Sans',sans-serif"}}>Phir try karo</button>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return(
@@ -516,8 +568,35 @@ function App(){
   );
 }
 
-ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+try {
+  ReactDOM.createRoot(document.getElementById("root")).render(
+    <ErrorBoundary><App/></ErrorBoundary>
+  );
+} catch(err){
+  document.getElementById("root").innerHTML =
+    '<div style="margin:16px;padding:16px;background:#fdf0ef;border:1px solid #f5c6c3;border-radius:12px;color:#c0392b;font-family:monospace;font-size:12px;white-space:pre-wrap;">⚠️ Render Error:\n\n' +
+    ((err && err.message) || String(err)) + '</div>';
+}
+
+</script>
+
+<script>
+(function(){
+  function showDiag(){
+    var root = document.getElementById('root');
+    if(!root || root.children.length > 0) return;
+    var msgs = [];
+    if(window.__cdnErrors && window.__cdnErrors.length) msgs.push('CDN load fail (network/ad-blocker): ' + window.__cdnErrors.join(', '));
+    if(typeof Babel === 'undefined') msgs.push('Babel library load nahi hua — browser JSX samajh nahi paya.');
+    if(typeof React === 'undefined') msgs.push('React library load nahi hua.');
+    if(typeof ReactDOM === 'undefined') msgs.push('ReactDOM library load nahi hua.');
+    if(typeof Papa === 'undefined') msgs.push('PapaParse library load nahi hua.');
+    if(window.__jsErrors && window.__jsErrors.length) msgs.push('JS Errors: ' + window.__jsErrors.join(' | '));
+    if(msgs.length === 0) msgs.push('App load nahi hua aur specific error bhi nahi pakda gaya. Internet connection ya browser extension (ad-blocker) disable karke try karo.');
+    root.innerHTML = '<div style="margin:16px;padding:16px;background:#fdf0ef;border:1px solid #f5c6c3;border-radius:12px;color:#c0392b;font-family:monospace;font-size:12px;white-space:pre-wrap;word-break:break-word;line-height:1.6;">⚠️ App load nahi hua:\n\n' + msgs.join('\n\n') + '</div>';
+  }
+  setTimeout(showDiag, 3000);
+})();
 </script>
 </body>
 </html>
-Developer jaipal
